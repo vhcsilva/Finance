@@ -60,6 +60,8 @@ data class RecurringEntity(
     /** Primeira ocorrência; define o dia da semana/mês/ano em que a conta se repete. */
     val anchorDate: LocalDate,
     val categoryId: Long? = null,
+    /** OUT = conta a pagar; IN = entrada recorrente. */
+    val type: TxType = TxType.OUT,
 )
 
 @Entity(
@@ -150,4 +152,16 @@ data class PurchaseSplitEntity(
 data class SettlementEntity(
     val personId: Long,
     val invoice: YearMonth,
+)
+
+/** Fatura marcada como paga. */
+@Entity(
+    tableName = "invoice_payments",
+    primaryKeys = ["cardId", "invoice"],
+    foreignKeys = [ForeignKey(entity = CardEntity::class, parentColumns = ["id"], childColumns = ["cardId"], onDelete = ForeignKey.CASCADE)],
+)
+data class InvoicePaymentEntity(
+    val cardId: Long,
+    val invoice: YearMonth,
+    val paidOn: LocalDate,
 )

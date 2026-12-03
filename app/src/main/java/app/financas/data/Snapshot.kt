@@ -1,5 +1,6 @@
 package app.financas.data
 
+import app.financas.domain.Billing
 import app.financas.domain.Described
 import app.financas.domain.Entry
 import app.financas.domain.RecurringDef
@@ -11,6 +12,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 enum class LedgerKind { ACCOUNT, CARD }
+
+enum class InvoiceStatus { PAID, CLOSED, OVERDUE, OPEN, FUTURE }
 
 /** Item exibido nas listas de lançamentos (uma transação de conta ou uma parcela de cartão). */
 data class LedgerItem(
@@ -47,6 +50,7 @@ data class Snapshot(
     val installments: List<CardInstallmentEntity> = emptyList(),
     val splits: List<PurchaseSplitEntity> = emptyList(),
     val settlements: List<SettlementEntity> = emptyList(),
+    val invoicePayments: List<InvoicePaymentEntity> = emptyList(),
 ) {
     val categoryById: Map<Long, CategoryEntity> by lazy { categories.associateBy { it.id } }
     val accountById: Map<Long, AccountEntity> by lazy { accounts.associateBy { it.id } }
@@ -115,7 +119,7 @@ data class Snapshot(
     val entries: List<Entry> by lazy { described.map { it.entry } }
 
     val recurringDefs: List<RecurringDef> by lazy {
-        recurring.map { RecurringDef(it.id, it.name, ImportHeuristics.normalize(it.name), it.amount, it.frequency, it.anchorDate) }
+        recurring.map { RecurringDef(it.id, it.name, ImportHeuristics.normalize(it.name), it.amount, it.frequency, it.anchorDate, it.type) }
     }
 
     val ledger: List<LedgerItem> by lazy {
@@ -159,6 +163,21 @@ data class Snapshot(
             p.importedMemo?.let { items += HistoryItem(ImportHeuristics.normalize(it), p.description, p.categoryId, p.date) }
         }
         items.filter { it.normalized.isNotBlank() }
+    }
+
+    fun invoicePayment(cardId: Long, invoice: YearMonth): InvoicePaymentEntity? =
+        invoicePayments.firstOrNull { it.cardId == cardId && it.invoice == invoice }
+
+    /** Situação de uma fatura em relação a [today]. */
+    fun invoiceStatus(card: CardEntity, invoice: YearMonth, today: LocalDate): InvoiceStatus {
+        if (invoicePayment(card.id, invoice) != null) return InvoiceStatus.PAID
+        val open = Billing.invoiceFor(today, card.closingDay)
+        return when {
+            invoice > open -> InvoiceStatus.FUTURE
+            invoice == open -> InvoiceStatus.OPEN
+            Billing.dueDate(invoice, card.closingDay, card.dueDay).isBefore(today) -> InvoiceStatus.OVERDUE
+            else -> InvoiceStatus.CLOSED
+        }
     }
 
     fun isSettled(personId: Long, invoice: YearMonth): Boolean =

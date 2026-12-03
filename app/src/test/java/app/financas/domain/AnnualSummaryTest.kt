@@ -74,4 +74,16 @@ class AnnualSummaryTest {
         assertTrue(!AnnualSummary.sameName("PAG IPVAX", "IPVA"))
         assertTrue(!AnnualSummary.sameName("LUZ", ""))
     }
+
+    @Test
+    fun incomeRecurring() {
+        val salary = RecurringDef(9, "Salário", "SALARIO", 620000, Frequency.MONTHLY, LocalDate.of(2026, 1, 5), TxType.IN)
+        val projected = AnnualSummary.month(oct, emptyList(), listOf(salary), me)
+        assertEquals(620000L, projected.income)
+        assertEquals("Salário", projected.incomes.single().projectedName)
+        assertTrue(projected.recurring.isEmpty())
+        val launched = AnnualSummary.month(oct, listOf(acc(5, 640000, TxType.IN, "SALARIO EMPRESA", 100)), listOf(salary), me)
+        assertEquals(640000L, launched.income)
+        assertEquals(null, launched.incomes.single().projectedName)
+    }
 }

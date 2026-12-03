@@ -13,13 +13,20 @@ data class RecurringDef(
     val amount: Long,
     val frequency: Frequency,
     val anchor: LocalDate,
+    /** OUT = conta a pagar; IN = entrada recorrente (ex.: salário). */
+    val type: TxType = TxType.OUT,
 )
 
 data class PersonAmount(val personId: Long, val amount: Long)
 
 data class CardMonth(val cardId: Long, val total: Long, val people: List<PersonAmount>)
 
-data class IncomeLine(val categoryId: Long?, val amount: Long)
+data class IncomeLine(
+    val categoryId: Long?,
+    val amount: Long,
+    /** Nome da entrada recorrente prevista (ainda não lançada). */
+    val projectedName: String? = null,
+)
 
 enum class RecurringSource {
     /** Lançada na conta: vale o valor efetivamente lançado. */
@@ -74,9 +81,15 @@ object AnnualSummary {
 
         // Entradas da conta, agrupadas por categoria.
         val incomeItems = accountItems.filter { it.entry.type == TxType.IN }
-        val incomes = incomeItems.groupBy { it.entry.categoryId }
+        val launchedIncomes = incomeItems.groupBy { it.entry.categoryId }
             .map { (cat, list) -> IncomeLine(cat, list.sumOf { it.entry.amount }) }
-            .sortedByDescending { it.amount }
+        // Entradas recorrentes ainda não lançadas no mês entram como previstas.
+        val projectedIncomes = recurring.filter { it.type == TxType.IN }.mapNotNull { r ->
+            val occ = Recurrence.between(r.anchor, r.frequency, ym.atDay(1), ym.atEndOfMonth()).size
+            if (occ == 0 || incomeItems.any { sameName(it.normalized, r.normalized) }) null
+            else IncomeLine(null, r.amount * occ, r.name)
+        }
+        val incomes = (launchedIncomes + projectedIncomes).sortedByDescending { it.amount }
 
         // Cartões: total da fatura e parte de cada pessoa (créditos reduzem).
         val cards = cardItems.groupBy { it.entry.cardId!! }.map { (cardId, list) ->
@@ -99,7 +112,7 @@ object AnnualSummary {
         val consumed = mutableSetOf<Int>()
         val start = ym.atDay(1)
         val end = ym.atEndOfMonth()
-        val lines = recurring.mapNotNull { r ->
+        val lines = recurring.filter { it.type == TxType.OUT }.mapNotNull { r ->
             val occurrences = Recurrence.between(r.anchor, r.frequency, start, end).size
             val matches = accountOut.indices.filter { it !in consumed && sameName(accountOut[it].normalized, r.normalized) }
             if (matches.isNotEmpty()) {

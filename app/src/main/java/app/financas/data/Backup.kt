@@ -9,7 +9,7 @@ import java.time.YearMonth
 
 /** Exporta e lê o backup completo em JSON (arquivo escolhido pelo usuário). */
 object Backup {
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun toJson(s: Snapshot): String {
         val root = JSONObject()
@@ -34,7 +34,7 @@ object Backup {
         root.put("recurring", arr(s.recurring) {
             JSONObject().put("id", it.id).put("name", it.name).put("amount", it.amount)
                 .put("frequency", it.frequency.name).put("anchorDate", it.anchorDate.toString())
-                .putOpt("categoryId", it.categoryId)
+                .putOpt("categoryId", it.categoryId).put("type", it.type.name)
         })
         root.put("transactions", arr(s.transactions) {
             JSONObject().put("id", it.id).put("accountId", it.accountId).put("description", it.description)
@@ -58,6 +58,9 @@ object Backup {
         })
         root.put("settlements", arr(s.settlements) {
             JSONObject().put("personId", it.personId).put("invoice", it.invoice.toString())
+        })
+        root.put("invoicePayments", arr(s.invoicePayments) {
+            JSONObject().put("cardId", it.cardId).put("invoice", it.invoice.toString()).put("paidOn", it.paidOn.toString())
         })
         return root.toString(2)
     }
@@ -89,7 +92,7 @@ object Backup {
             recurring = list(root, "recurring") {
                 RecurringEntity(it.getLong("id"), it.getString("name"), it.getLong("amount"),
                     Frequency.valueOf(it.getString("frequency")), LocalDate.parse(it.getString("anchorDate")),
-                    it.optLongOrNull("categoryId"))
+                    it.optLongOrNull("categoryId"), TxType.valueOf(it.optString("type", "OUT")))
             },
             transactions = list(root, "transactions") {
                 AccountTransactionEntity(it.getLong("id"), it.getLong("accountId"), it.getString("description"),
@@ -111,6 +114,9 @@ object Backup {
             },
             settlements = list(root, "settlements") {
                 SettlementEntity(it.getLong("personId"), YearMonth.parse(it.getString("invoice")))
+            },
+            invoicePayments = list(root, "invoicePayments") {
+                InvoicePaymentEntity(it.getLong("cardId"), YearMonth.parse(it.getString("invoice")), LocalDate.parse(it.getString("paidOn")))
             },
         )
     }

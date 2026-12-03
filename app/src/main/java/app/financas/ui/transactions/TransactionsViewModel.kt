@@ -1,5 +1,6 @@
 package app.financas.ui.transactions
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.financas.data.CategoryEntity
@@ -10,82 +11,97 @@ import app.financas.data.PersonEntity
 import app.financas.data.Snapshot
 import app.financas.domain.Dates
 import app.financas.domain.TxType
+import app.financas.domain.ofx.ImportHeuristics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
+enum class QuickFilter { ALL, ACCOUNTS, CARDS, UNCATEGORIZED }
+
 data class TxFilters(
     val month: YearMonth = YearMonth.now(),
-    /** 0 = tudo, 1 = contas, 2 = cartões */
-    val tab: Int = 0,
-    /** "a<id>" para conta, "c<id>" para cartão */
-    val source: String? = null,
+    val quick: QuickFilter = QuickFilter.ALL,
     val categoryId: Long? = null,
     val personId: Long? = null,
     val query: String = "",
 )
 
-data class SourceOption(val key: String, val name: String)
-
-data class DayGroup(val heading: String, val total: Long, val items: List<LedgerItem>)
+data class DayGroup(val date: LocalDate, val heading: String, val total: Long, val items: List<LedgerItem>)
 
 data class TransactionsState(
     val filters: TxFilters,
+    val months: List<YearMonth>,
     val groups: List<DayGroup>,
     val income: Long,
     val expense: Long,
-    val sources: List<SourceOption>,
+    val uncategorizedCount: Int,
     val categories: List<CategoryEntity>,
     val people: List<PersonEntity>,
+    val hasAnyData: Boolean,
 )
 
-class TransactionsViewModel(repository: FinanceRepository) : ViewModel() {
-    private val filters = MutableStateFlow(TxFilters())
+class TransactionsViewModel(private val repository: FinanceRepository, handle: SavedStateHandle) : ViewModel() {
+    private val filters = MutableStateFlow(
+        TxFilters(quick = if (handle.get<String>("filter") == "uncategorized") QuickFilter.UNCATEGORIZED else QuickFilter.ALL)
+    )
 
     val state: StateFlow<TransactionsState?> = combine(repository.snapshot, filters) { s, f -> build(s, f) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun update(transform: (TxFilters) -> TxFilters) = filters.update(transform)
 
+    fun delete(item: LedgerItem) = viewModelScope.launch {
+        if (item.kind == LedgerKind.ACCOUNT) repository.deleteAccountTransaction(item.refId) else repository.deletePurchase(item.refId)
+    }
+
+    fun setCategory(item: LedgerItem, categoryId: Long?) = viewModelScope.launch {
+        if (item.kind == LedgerKind.ACCOUNT) repository.setTransactionCategory(item.refId, categoryId)
+        else repository.setPurchaseCategory(item.refId, categoryId)
+    }
+
     private fun build(s: Snapshot, f: TxFilters): TransactionsState {
         val today = LocalDate.now()
-        val q = f.query.trim().lowercase()
-        val items = s.ledger.filter { item ->
-            item.period == f.month &&
-                (f.tab == 0 || (f.tab == 1 && item.kind == LedgerKind.ACCOUNT) || (f.tab == 2 && item.kind == LedgerKind.CARD)) &&
-                (f.source == null || f.source == sourceKey(item)) &&
+        val q = ImportHeuristics.normalize(f.query)
+        val inMonth = s.ledger.filter { it.period == f.month }
+        val items = inMonth.filter { item ->
+            when (f.quick) {
+                QuickFilter.ALL -> true
+                QuickFilter.ACCOUNTS -> item.kind == LedgerKind.ACCOUNT
+                QuickFilter.CARDS -> item.kind == LedgerKind.CARD
+                QuickFilter.UNCATEGORIZED -> item.category == null
+            } &&
                 (f.categoryId == null || item.category?.id == f.categoryId) &&
                 (f.personId == null || f.personId in item.personIds) &&
-                (q.isEmpty() || item.description.lowercase().contains(q))
+                (q.isEmpty() || ImportHeuristics.normalize(item.description).contains(q) ||
+                    item.category?.name?.let { ImportHeuristics.normalize(it).contains(q) } == true ||
+                    app.financas.domain.Money.plain(item.amount).contains(f.query.trim()))
         }
         val counted = items.filterNot { it.ignored }
         val groups = items.groupBy { it.date }.entries.sortedByDescending { it.key }.map { (date, list) ->
             DayGroup(
+                date = date,
                 heading = Dates.dayHeading(date, today),
                 total = list.filterNot { it.ignored }.sumOf { if (it.type == TxType.IN) it.amount else -it.amount },
                 items = list,
             )
         }
-        val sources = s.accounts.map { SourceOption("a${it.id}", it.name) } + s.cards.map { SourceOption("c${it.id}", it.name) }
+        val current = YearMonth.from(today)
         return TransactionsState(
             filters = f,
+            months = (-12..3).map { current.plusMonths(it.toLong()) },
             groups = groups,
             income = counted.filter { it.type == TxType.IN }.sumOf { it.amount },
             expense = counted.filter { it.type == TxType.OUT }.sumOf { it.amount },
-            sources = when (f.tab) {
-                1 -> sources.filter { it.key.startsWith("a") }
-                2 -> sources.filter { it.key.startsWith("c") }
-                else -> sources
-            },
+            uncategorizedCount = inMonth.count { it.category == null },
             categories = s.categories,
             people = s.people,
+            hasAnyData = s.ledger.isNotEmpty(),
         )
     }
-
-    private fun sourceKey(item: LedgerItem) = (if (item.kind == LedgerKind.ACCOUNT) "a" else "c") + item.sourceId
 }

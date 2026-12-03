@@ -60,8 +60,11 @@ import app.financas.ui.theme.NumberStyle
 import app.financas.ui.theme.Palette
 import kotlin.math.abs
 
-private fun signed(cents: Long): String = if (cents > 0) "+ " + Money.format(cents) else Money.format(cents)
-private fun netColor(cents: Long): Color = if (cents >= 0) Palette.Accent else Palette.Out
+@Composable
+private fun signed(cents: Long): String = app.financas.ui.components.moneyNet(cents)
+
+@Composable
+private fun netColor(cents: Long): Color = if (cents >= 0) Palette.AccentDark else Palette.Out
 
 @Composable
 fun AnnualScreen(onBack: () -> Unit) {
@@ -124,11 +127,11 @@ private fun YearCard(s: AnnualState) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("Entradas", color = Palette.DeepMuted, fontSize = 11.sp)
-                    Text(Money.format(s.yearIncome), color = Palette.InOnDark, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = NumberStyle)
+                    Text(app.financas.ui.components.money(s.yearIncome), color = Palette.InOnDark, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = NumberStyle)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("Saídas", color = Palette.DeepMuted, fontSize = 11.sp)
-                    Text(Money.format(s.yearExpense), color = Palette.OutOnDark, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = NumberStyle)
+                    Text(app.financas.ui.components.money(s.yearExpense), color = Palette.OutOnDark, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = NumberStyle)
                 }
             }
             NetChart(s)
@@ -237,7 +240,7 @@ private fun MonthCard(s: AnnualState, m: MonthSummary, status: MonthStatus, open
                         }
                     }
                     Text(
-                        "Entradas ${Money.compact(m.income).removePrefix("R$ ")} · Saídas ${Money.compact(m.expense).removePrefix("R$ ")}",
+                        if (app.financas.ui.components.LocalHideValues.current) "Entradas •••• · Saídas ••••" else "Entradas ${Money.compact(m.income).removePrefix("R$ ")} · Saídas ${Money.compact(m.expense).removePrefix("R$ ")}",
                         style = MaterialTheme.typography.bodySmall.merge(NumberStyle),
                     )
                 }
@@ -275,25 +278,25 @@ private fun MonthDetail(s: AnnualState, m: MonthSummary) {
         }
 
         // Entradas
-        SectionTitle(Icons.Outlined.ArrowUpward, "ENTRADAS", Palette.In, Money.format(m.income), Palette.In)
+        SectionTitle(Icons.Outlined.ArrowUpward, "ENTRADAS", Palette.In, app.financas.ui.components.money(m.income), Palette.In)
         if (m.incomes.isEmpty()) DetailLine("Nenhuma entrada lançada", null)
         m.incomes.forEach { line ->
-            val name = line.categoryId?.let { s.data.categoryById[it]?.name } ?: "Sem categoria"
-            DetailLine(name, Money.format(line.amount))
+            val name = line.projectedName ?: line.categoryId?.let { s.data.categoryById[it]?.name } ?: "Sem categoria"
+            DetailLine(name, app.financas.ui.components.money(line.amount), if (line.projectedName != null) "prevista" else null, muted = line.projectedName != null)
         }
 
         SectionDivider()
-        SectionTitle(Icons.Outlined.CreditCard, "CARTÕES", Palette.Out, Money.format(m.cardsTotal), Palette.Ink)
+        SectionTitle(Icons.Outlined.CreditCard, "CARTÕES", Palette.Out, app.financas.ui.components.money(m.cardsTotal), Palette.Ink)
         if (m.cards.isEmpty()) DetailLine("Nenhuma compra nas faturas deste mês", null)
         m.cards.forEach { CardBlock(s, it) }
 
         SectionDivider()
-        SectionTitle(Icons.Outlined.Repeat, "RECORRENTES", Palette.Out, Money.format(m.recurringTotal), Palette.Ink)
+        SectionTitle(Icons.Outlined.Repeat, "RECORRENTES", Palette.Out, app.financas.ui.components.money(m.recurringTotal), Palette.Ink)
         if (m.recurring.isEmpty()) DetailLine("Nenhuma conta recorrente neste mês", null)
         m.recurring.forEach { RecurringRow(s, it) }
 
         SectionDivider()
-        SectionTitle(Icons.Outlined.AccountBalance, "OUTRAS SAÍDAS DA CONTA", Palette.Out, Money.format(m.otherExpense), Palette.Ink)
+        SectionTitle(Icons.Outlined.AccountBalance, "OUTRAS SAÍDAS DA CONTA", Palette.Out, app.financas.ui.components.money(m.otherExpense), Palette.Ink)
 
         Surface(
             color = if (m.net >= 0) Palette.AccentSoft else Palette.OutSoft,
@@ -305,17 +308,17 @@ private fun MonthDetail(s: AnnualState, m: MonthSummary) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row {
                     Text("Entradas − saídas", fontSize = 12.sp, color = Palette.InkSoft, modifier = Modifier.weight(1f))
-                    Text("${Money.format(m.income)} − ${Money.format(m.expense)}", fontSize = 12.sp, color = Palette.InkSoft, style = NumberStyle)
+                    Text("${app.financas.ui.components.money(m.income)} − ${app.financas.ui.components.money(m.expense)}", fontSize = 12.sp, color = Palette.InkSoft, style = NumberStyle)
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text("Líquido do mês", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
                     Text(signed(m.net), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = netColor(m.net), style = NumberStyle)
                 }
                 if (m.receivable > 0) {
-                    HorizontalDivider(color = Color(0xFFC9D3CE))
+                    HorizontalDivider(color = Palette.Border)
                     Row {
                         Text("+ a receber de outras pessoas", fontSize = 12.sp, color = Palette.In, modifier = Modifier.weight(1f))
-                        Text(Money.format(m.receivable), fontSize = 12.sp, color = Palette.In, style = NumberStyle)
+                        Text(app.financas.ui.components.money(m.receivable), fontSize = 12.sp, color = Palette.In, style = NumberStyle)
                     }
                 }
             }
@@ -365,7 +368,7 @@ private fun DetailLine(label: String, value: String?, note: String? = null, mute
 private fun CardBlock(s: AnnualState, c: CardMonth) {
     val card = s.data.cardById[c.cardId]
     Surface(
-        color = Color(0xFFF6F8F7),
+        color = app.financas.ui.theme.C.surfaceAlt,
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -382,7 +385,7 @@ private fun CardBlock(s: AnnualState, c: CardMonth) {
                 Text(card?.name ?: "Cartão removido", fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier
                     .padding(start = 10.dp)
                     .weight(1f))
-                Text(Money.format(c.total), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, style = NumberStyle)
+                Text(app.financas.ui.components.money(c.total), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, style = NumberStyle)
             }
             c.people.forEach { p ->
                 val person = s.data.personById[p.personId]
@@ -402,7 +405,7 @@ private fun CardBlock(s: AnnualState, c: CardMonth) {
                         Text(person?.name ?: "Pessoa removida", fontSize = 13.sp, color = Palette.InkSoft, modifier = Modifier
                             .padding(start = 8.dp)
                             .weight(1f))
-                        Text(Money.format(p.amount), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = NumberStyle)
+                        Text(app.financas.ui.components.money(p.amount), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = NumberStyle)
                     }
                     Box(
                         Modifier
@@ -431,11 +434,11 @@ private fun RecurringRow(s: AnnualState, r: RecurringLine) {
     val note = when (r.source) {
         RecurringSource.LAUNCHED -> if (r.occurrences > 1) "lançada · ${r.occurrences}×" else "lançada"
         RecurringSource.PROJECTED ->
-            if (r.occurrences > 1) "${r.occurrences}× ${Money.format(r.unitAmount)} · prevista" else "prevista"
+            if (r.occurrences > 1) "${r.occurrences}× ${app.financas.ui.components.money(r.unitAmount)} · prevista" else "prevista"
         RecurringSource.ON_CARD -> {
             val card = r.cardId?.let { s.data.cardById[it]?.name } ?: "cartão"
             "no $card · já somada na fatura"
         }
     }
-    DetailLine(r.name, Money.format(r.amount), note, muted = r.source == RecurringSource.ON_CARD)
+    DetailLine(r.name, app.financas.ui.components.money(r.amount), note, muted = r.source == RecurringSource.ON_CARD)
 }

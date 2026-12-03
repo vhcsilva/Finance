@@ -330,7 +330,7 @@ private fun CardForm(item: CardEntity, onSave: (CardEntity) -> Unit, onDelete: (
                 Text(
                     "Compras feitas a partir do dia $closingDay entram na fatura do mês seguinte. " +
                         "A fatura atual (${Dates.monthShortYear(invoice)}) vence em ${Dates.full(Billing.dueDate(invoice, closingDay, dueDay))}.",
-                    color = Color(0xFF1A3F9E),
+                    color = Palette.In,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(12.dp),
                 )
@@ -364,11 +364,12 @@ fun RecurringScreen(onBack: () -> Unit, navigate: (String) -> Unit) {
     val data = dataState ?: return
     var editing by remember { mutableStateOf<RecurringEntity?>(null) }
     val newItem = { RecurringEntity(name = "", amount = 0, frequency = Frequency.MONTHLY, anchorDate = LocalDate.now()) }
-    val monthly = data.recurring.sumOf { Recurrence.monthlyEstimate(it.amount, it.frequency) }
+    val monthly = data.recurring.filter { it.type == TxType.OUT }.sumOf { Recurrence.monthlyEstimate(it.amount, it.frequency) }
+    val monthlyIn = data.recurring.filter { it.type == TxType.IN }.sumOf { Recurrence.monthlyEstimate(it.amount, it.frequency) }
     val today = LocalDate.now()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { ScreenHeader("Contas recorrentes", onBack = onBack) { AddButton("Nova conta recorrente") { editing = newItem() } } }
+        item { ScreenHeader("Recorrentes", onBack = onBack) { AddButton("Nova recorrente") { editing = newItem() } } }
         item {
             Panel(
                 Modifier
@@ -376,8 +377,15 @@ fun RecurringScreen(onBack: () -> Unit, navigate: (String) -> Unit) {
                     .padding(horizontal = 16.dp)
             ) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Compromisso mensal estimado", style = MaterialTheme.typography.bodyMedium, color = Palette.Muted, modifier = Modifier.weight(1f))
+                    Text("Contas por mês (estimado)", style = MaterialTheme.typography.bodyMedium, color = Palette.Muted, modifier = Modifier.weight(1f))
                     AmountText(monthly, null, fontSize = 17)
+                }
+                if (monthlyIn > 0) {
+                    RowDivider()
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Entradas por mês (estimado)", style = MaterialTheme.typography.bodyMedium, color = Palette.Muted, modifier = Modifier.weight(1f))
+                        AmountText(monthlyIn, null, fontSize = 17, color = Palette.In)
+                    }
                 }
             }
         }
@@ -388,7 +396,7 @@ fun RecurringScreen(onBack: () -> Unit, navigate: (String) -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 if (data.recurring.isEmpty()) {
-                    EmptyState("Cadastre aluguel, assinaturas, diarista… O app mostra as próximas na tela inicial.")
+                    EmptyState("Cadastre aluguel, assinaturas, salário… O app mostra as próximas na tela inicial e prevê o mês.")
                 }
                 data.recurring.sortedBy { Recurrence.next(it.anchorDate, it.frequency, today) }.forEachIndexed { i, r ->
                     if (i > 0) RowDivider()
@@ -409,7 +417,7 @@ fun RecurringScreen(onBack: () -> Unit, navigate: (String) -> Unit) {
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            AmountText(r.amount, null)
+                            AmountText(r.amount, null, color = if (r.type == TxType.IN) Palette.In else null)
                             Text(Recurrence.label(r.frequency), style = MaterialTheme.typography.labelSmall, color = Palette.Muted)
                         }
                         TextButton(onClick = { navigate(Routes.edit(recurringId = r.id)) }) { Text("Lançar") }
@@ -422,7 +430,7 @@ fun RecurringScreen(onBack: () -> Unit, navigate: (String) -> Unit) {
     editing?.let { item ->
         RecurringForm(
             item = item,
-            categories = data.categories.filter { it.type == TxType.OUT },
+            categories = data.categories,
             onSave = { vm.saveRecurring(it); editing = null },
             onDelete = { vm.deleteRecurring(item); editing = null },
             onDismiss = { editing = null },
@@ -443,12 +451,14 @@ private fun RecurringForm(
     var frequency by remember(item.id) { mutableStateOf(item.frequency) }
     var anchor by remember(item.id) { mutableStateOf(item.anchorDate) }
     var categoryId by remember(item.id) { mutableStateOf(item.categoryId) }
+    var type by remember(item.id) { mutableStateOf(item.type) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
     val frequencies = listOf(Frequency.WEEKLY, Frequency.MONTHLY, Frequency.YEARLY)
 
-    FormSheet(if (item.id == 0L) "Nova conta recorrente" else "Editar conta recorrente", onDismiss) {
-        AppTextField(name, { name = it; error = null }, "Nome", placeholder = "Ex.: Internet")
+    FormSheet(if (item.id == 0L) "Nova recorrente" else "Editar recorrente", onDismiss) {
+        Segmented(listOf("Conta a pagar", "Entrada"), if (type == TxType.IN) 1 else 0, { type = if (it == 1) TxType.IN else TxType.OUT; categoryId = null }, Modifier.fillMaxWidth())
+        AppTextField(name, { name = it; error = null }, "Nome", placeholder = if (type == TxType.IN) "Ex.: Salário" else "Ex.: Internet")
         AppTextField(amount, { amount = it; error = null }, "Valor", placeholder = "0,00", keyboardType = KeyboardType.Decimal, prefix = "R$ ")
         Column {
             FieldLabel("Recorrência")
@@ -470,7 +480,7 @@ private fun RecurringForm(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                categories.forEach { c ->
+                categories.filter { it.type == type && !it.ignoreInReports }.forEach { c ->
                     Pill(c.name, categoryId == c.id, { categoryId = if (categoryId == c.id) null else c.id }, filled = true)
                 }
             }
@@ -481,13 +491,13 @@ private fun RecurringForm(
             when {
                 name.isBlank() -> { error = "Informe o nome." }
                 cents == null || cents <= 0 -> { error = "Informe um valor maior que zero." }
-                else -> onSave(item.copy(name = name.trim(), amount = cents, frequency = frequency, anchorDate = anchor, categoryId = categoryId))
+                else -> onSave(item.copy(name = name.trim(), amount = cents, frequency = frequency, anchorDate = anchor, categoryId = categoryId, type = type))
             }
         }
     }
     if (confirm) {
         ConfirmDialog(
-            title = "Excluir conta recorrente?",
+            title = "Excluir recorrente?",
             text = "Os lançamentos já feitos não serão alterados.",
             onConfirm = { confirm = false; onDelete() },
             onDismiss = { confirm = false },
@@ -547,7 +557,7 @@ fun CategoriesScreen(onBack: () -> Unit) {
                 onClick = { editing = CategoryEntity(name = "", type = type, color = Palette.choices[list.size % Palette.choices.size]) },
                 shape = RoundedCornerShape(16.dp),
                 color = Color.Transparent,
-                border = BorderStroke(1.5.dp, Color(0xFF9AA6A1)),
+                border = BorderStroke(1.5.dp, Palette.Border),
                 modifier = Modifier.height(108.dp),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

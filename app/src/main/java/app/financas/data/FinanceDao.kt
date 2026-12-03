@@ -39,6 +39,19 @@ interface FinanceDao {
     @Query("SELECT * FROM purchase_splits")
     fun splits(): Flow<List<PurchaseSplitEntity>>
 
+    @Query("SELECT * FROM invoice_payments")
+    fun invoicePayments(): Flow<List<InvoicePaymentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInvoicePayment(item: InvoicePaymentEntity)
+
+    @Query("DELETE FROM invoice_payments WHERE cardId = :cardId AND invoice = :invoice")
+    suspend fun deleteInvoicePayment(cardId: Long, invoice: Int)
+
+    @Query("DELETE FROM invoice_payments") suspend fun clearInvoicePayments()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun restoreInvoicePayments(items: List<InvoicePaymentEntity>)
+
     @Query("SELECT * FROM settlements")
     fun settlements(): Flow<List<SettlementEntity>>
 
@@ -63,6 +76,9 @@ interface FinanceDao {
 
     @Query("SELECT * FROM card_purchases WHERE cardId = :cardId")
     suspend fun purchasesOfCard(cardId: Long): List<CardPurchaseEntity>
+
+    @Query("SELECT * FROM categories WHERE name = :name AND type = :type LIMIT 1")
+    suspend fun categoryByName(name: String, type: app.financas.domain.TxType): CategoryEntity?
 
     @Query("SELECT COUNT(*) FROM people")
     suspend fun peopleCount(): Int
@@ -92,6 +108,12 @@ interface FinanceDao {
     @Delete suspend fun deletePerson(item: PersonEntity)
     @Delete suspend fun deleteRecurring(item: RecurringEntity)
     @Delete suspend fun deleteSettlement(item: SettlementEntity)
+
+    @Query("UPDATE account_transactions SET categoryId = :categoryId WHERE id = :id")
+    suspend fun setTransactionCategory(id: Long, categoryId: Long?)
+
+    @Query("UPDATE card_purchases SET categoryId = :categoryId WHERE id = :id")
+    suspend fun setPurchaseCategory(id: Long, categoryId: Long?)
 
     @Query("DELETE FROM account_transactions WHERE id = :id")
     suspend fun deleteAccountTransaction(id: Long)

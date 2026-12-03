@@ -419,7 +419,7 @@ private fun Stat(value: String, label: String, color: Color, modifier: Modifier)
 @Composable
 private fun CandidateCard(ui: ImportUi, c: ImportCandidate, onToggle: () -> Unit, onOpen: () -> Unit) {
     val category = c.categoryId?.let { ui.data.categoryById[it] }
-    val borderColor = if (c.selected && category == null) Color(0xFFF2C7A8) else Palette.Line
+    val borderColor = if (c.selected && category == null) Palette.Warn.copy(alpha = 0.45f) else Palette.Line
     Surface(
         onClick = onOpen,
         shape = RoundedCornerShape(14.dp),

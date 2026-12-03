@@ -154,8 +154,8 @@ fun Panel(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    val border = BorderStroke(1.dp, Palette.Line)
+    val shape = RoundedCornerShape(20.dp)
+    val border: BorderStroke? = null
     if (onClick != null) {
         Surface(onClick = onClick, modifier = modifier, shape = shape, color = Palette.Surface, border = border) {
             Column(content = content)
@@ -235,15 +235,15 @@ fun Pill(
         else -> Palette.Surface
     }
     val fg = when {
-        selected && filled -> Color.White
-        selected -> Palette.Accent
+        selected && filled -> app.financas.ui.theme.C.onAccent
+        selected -> Palette.AccentDark
         else -> Palette.Ink
     }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
         color = bg,
-        border = BorderStroke(1.dp, if (selected) Palette.Accent else Palette.Border),
+        border = BorderStroke(1.dp, if (selected) Palette.Accent else Palette.Line),
         modifier = modifier.semantics { this.selected = selected },
     ) {
         Row(
@@ -452,23 +452,7 @@ fun Avatar(name: String, color: Int, size: Dp = 40.dp) {
 
 /** Selo com as iniciais da categoria, nas cores dela. */
 @Composable
-fun CategoryBadge(category: CategoryEntity?, size: Dp = 36.dp) {
-    val color = category?.let { Color(it.color) } ?: Palette.Muted
-    Box(
-        Modifier
-            .size(size)
-            .clip(RoundedCornerShape(12.dp))
-            .background(color.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            category?.let { initials(it.name) } ?: "?",
-            color = color,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = (size.value * 0.36f).sp,
-        )
-    }
-}
+fun CategoryBadge(category: CategoryEntity?, size: Dp = 36.dp) = CategoryTile(category, size)
 
 fun initials(name: String): String {
     val small = setOf("de", "da", "do", "das", "dos", "e", "entre")
@@ -509,7 +493,7 @@ fun AmountText(
     color: Color? = null,
 ) {
     Text(
-        if (type == null) Money.format(cents) else Money.signed(cents, type),
+        if (type == null) money(cents) else moneySigned(cents, type),
         modifier = modifier,
         color = color ?: type?.let { Palette.amount(it) } ?: Palette.Ink,
         fontWeight = FontWeight.Bold,

@@ -2,10 +2,12 @@ package app.financas.data
 
 import androidx.room.withTransaction
 import app.financas.domain.Billing
+import app.financas.domain.Dates
 import app.financas.domain.Money
 import app.financas.domain.TxType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import java.time.LocalDate
 import java.time.YearMonth
 
 /** Compra vinda da importação de OFX, com as pessoas que vão dividi-la. */
@@ -37,11 +39,12 @@ class FinanceRepository(private val db: AppDatabase) {
         combine(dao.accountTransactions(), dao.purchases(), dao.installments(), dao.splits(), dao.settlements()) { t, p, i, s, st ->
             Ledger(t, p, i, s, st)
         },
-    ) { r, l ->
+        dao.invoicePayments(),
+    ) { r, l, pay ->
         Snapshot(
             accounts = r.accounts, cards = r.cards, categories = r.categories, people = r.people, recurring = r.recurring,
             transactions = l.transactions, purchases = l.purchases, installments = l.installments,
-            splits = l.splits, settlements = l.settlements,
+            splits = l.splits, settlements = l.settlements, invoicePayments = pay,
         )
     }
 
@@ -93,6 +96,9 @@ class FinanceRepository(private val db: AppDatabase) {
 
     suspend fun deleteAccountTransaction(id: Long) = dao.deleteAccountTransaction(id)
 
+    suspend fun setTransactionCategory(id: Long, categoryId: Long?) = dao.setTransactionCategory(id, categoryId)
+    suspend fun setPurchaseCategory(id: Long, categoryId: Long?) = dao.setPurchaseCategory(id, categoryId)
+
     suspend fun deletePurchase(id: Long) = dao.deletePurchase(id)
 
     /**
@@ -128,6 +134,46 @@ class FinanceRepository(private val db: AppDatabase) {
         if (settled) dao.insertSettlement(item) else dao.deleteSettlement(item)
     }
 
+    /**
+     * Marca a fatura como paga. Se [fromAccountId] for informado, lança a saída na conta
+     * com a categoria "Pagamento de fatura" (que fica fora dos relatórios).
+     */
+    suspend fun payInvoice(card: CardEntity, invoice: YearMonth, amount: Long, fromAccountId: Long?, date: LocalDate) =
+        db.withTransaction {
+            dao.insertInvoicePayment(InvoicePaymentEntity(card.id, invoice, date))
+            if (fromAccountId != null && amount > 0) {
+                val cat = dao.categoryByName(DefaultCategories.INVOICE_PAYMENT, TxType.OUT)
+                dao.upsertAccountTransaction(
+                    AccountTransactionEntity(
+                        accountId = fromAccountId,
+                        description = "Fatura ${card.name} ${Dates.monthShortYear(invoice)}",
+                        amount = amount, type = TxType.OUT, date = date, categoryId = cat?.id,
+                    )
+                )
+            }
+        }
+
+    suspend fun unpayInvoice(cardId: Long, invoice: YearMonth) =
+        dao.deleteInvoicePayment(cardId, Converters().yearMonthToInt(invoice))
+
+    /** Transferência entre contas próprias: saída numa conta e entrada na outra, fora dos relatórios. */
+    suspend fun transfer(fromId: Long, toId: Long, amount: Long, date: LocalDate, description: String) = db.withTransaction {
+        val outCat = dao.categoryByName(DefaultCategories.OWN_TRANSFER, TxType.OUT)
+        val inCat = dao.categoryByName(DefaultCategories.OWN_TRANSFER, TxType.IN)
+        dao.upsertAccountTransaction(AccountTransactionEntity(accountId = fromId, description = description, amount = amount, type = TxType.OUT, date = date, categoryId = outCat?.id))
+        dao.upsertAccountTransaction(AccountTransactionEntity(accountId = toId, description = description, amount = amount, type = TxType.IN, date = date, categoryId = inCat?.id))
+    }
+
+    /** Apaga todos os dados e recria "Eu" e as categorias padrão. */
+    suspend fun clearAll() {
+        db.withTransaction {
+            dao.clearInvoicePayments(); dao.clearSettlements(); dao.clearSplits(); dao.clearInstallments(); dao.clearPurchases()
+            dao.clearAccountTransactions(); dao.clearRecurring(); dao.clearPeople(); dao.clearCategories()
+            dao.clearCards(); dao.clearAccounts()
+        }
+        ensureSeed()
+    }
+
     // ---- Importação OFX ----
     suspend fun importIntoAccount(account: AccountEntity, items: List<AccountTransactionEntity>, ofxAccountId: String?) =
         db.withTransaction {
@@ -156,7 +202,7 @@ class FinanceRepository(private val db: AppDatabase) {
 
     // ---- Backup ----
     suspend fun replaceAll(data: Snapshot) = db.withTransaction {
-        dao.clearSettlements(); dao.clearSplits(); dao.clearInstallments(); dao.clearPurchases()
+        dao.clearInvoicePayments(); dao.clearSettlements(); dao.clearSplits(); dao.clearInstallments(); dao.clearPurchases()
         dao.clearAccountTransactions(); dao.clearRecurring(); dao.clearPeople(); dao.clearCategories()
         dao.clearCards(); dao.clearAccounts()
         dao.restoreAccounts(data.accounts)
@@ -169,6 +215,7 @@ class FinanceRepository(private val db: AppDatabase) {
         dao.restoreInstallments(data.installments)
         dao.restoreSplits(data.splits)
         dao.restoreSettlements(data.settlements)
+        dao.restoreInvoicePayments(data.invoicePayments)
     }
 }
 

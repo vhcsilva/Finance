@@ -17,7 +17,7 @@ android {
         targetSdk = 36
         // No GitHub Actions o número do build garante que cada APK novo atualize o anterior.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 10
-        versionName = "1.2.0"
+        versionName = "2.0.0"
     }
 
     signingConfigs {
@@ -81,6 +81,9 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment.ktx)
+    implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit)
 }

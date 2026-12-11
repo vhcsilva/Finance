@@ -87,6 +87,16 @@ interface FinanceDao {
     suspend fun categoryCount(): Int
 
     // ---- Escrita ----
+    @Query("SELECT * FROM accounts WHERE id = :id")
+    suspend fun account(id: Long): AccountEntity?
+
+    /** Entradas menos saídas de uma conta (sem o saldo inicial). */
+    @Query("SELECT COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE -amount END), 0) FROM account_transactions WHERE accountId = :accountId")
+    suspend fun accountNet(accountId: Long): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertInvoicePaymentIfAbsent(item: InvoicePaymentEntity)
+
     @Upsert suspend fun upsertAccount(item: AccountEntity): Long
     @Upsert suspend fun upsertCard(item: CardEntity): Long
     @Upsert suspend fun upsertCategory(item: CategoryEntity): Long

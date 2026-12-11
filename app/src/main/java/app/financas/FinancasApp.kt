@@ -5,6 +5,8 @@ import android.content.Context
 import app.financas.data.AppDatabase
 import app.financas.data.AppPrefs
 import app.financas.data.FinanceRepository
+import app.financas.pluggy.PluggyClient
+import app.financas.pluggy.PluggyStore
 import app.financas.reminders.Reminders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +19,8 @@ class AppContainer(context: Context) {
     val database: AppDatabase = AppDatabase.build(context)
     val repository = FinanceRepository(database)
     val prefs = AppPrefs(context)
+    val pluggy = PluggyStore(context)
+    val pluggyClient = PluggyClient()
 }
 
 class FinancasApp : Application() {

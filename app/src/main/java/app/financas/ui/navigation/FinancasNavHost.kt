@@ -58,6 +58,8 @@ import app.financas.ui.edit.TransactionEditScreen
 import app.financas.ui.home.HomeScreen
 import app.financas.ui.importer.ImportScreen
 import app.financas.ui.more.MoreScreen
+import app.financas.ui.pluggy.PluggySettingsScreen
+import app.financas.ui.pluggy.PluggySyncScreen
 import app.financas.ui.receivable.ReceivableScreen
 import app.financas.ui.registry.AccountsScreen
 import app.financas.ui.registry.CardsScreen
@@ -82,6 +84,8 @@ object Routes {
     const val RECURRING = "recurring"
     const val CATEGORIES = "categories"
     const val PEOPLE = "people"
+    const val PLUGGY = "pluggy"
+    const val PLUGGY_SYNC = "pluggy_sync"
     const val EDIT = "edit?mode={mode}&id={id}&recurringId={recurringId}"
 
     const val MODE_ACCOUNT = "account"
@@ -149,6 +153,13 @@ fun FinancasNavHost() {
                 composable(Routes.RECURRING) { RecurringScreen(onBack = back, navigate = go) }
                 composable(Routes.CATEGORIES) { CategoriesScreen(onBack = back) }
                 composable(Routes.PEOPLE) { PeopleScreen(onBack = back) }
+                composable(Routes.PLUGGY) { PluggySettingsScreen(onBack = back, navigate = go) }
+                composable(Routes.PLUGGY_SYNC) {
+                    // Ao terminar, volta para uma aba principal sem empilhar a sincronização.
+                    PluggySyncScreen(onBack = back, navigate = { route ->
+                        if (route == Routes.HOME || route == Routes.CARDS_TAB) nav.switchTab(route) else nav.navigate(route)
+                    })
+                }
                 composable(
                     Routes.EDIT,
                     arguments = listOf(

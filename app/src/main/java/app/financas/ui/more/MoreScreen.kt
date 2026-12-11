@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +76,7 @@ import app.financas.ui.components.Segmented
 import app.financas.ui.components.SwitchRow
 import app.financas.ui.containerViewModelFactory
 import app.financas.ui.navigation.Routes
+import app.financas.ui.pluggy.statusLine
 import app.financas.ui.theme.C
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -87,6 +90,7 @@ import java.time.temporal.ChronoUnit
 class MoreViewModel(val container: AppContainer) : ViewModel() {
     val data: StateFlow<Snapshot?> = container.repository.snapshot.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val prefs = container.prefs
+    val pluggy = container.pluggy.settings
 
     fun backupJson(): String? = data.value?.let(Backup::toJson)
 
@@ -100,6 +104,7 @@ class MoreViewModel(val container: AppContainer) : ViewModel() {
 
     fun clearAll(onDone: () -> Unit) = viewModelScope.launch {
         container.repository.clearAll()
+        container.pluggy.clear()
         onDone()
     }
 }
@@ -114,6 +119,7 @@ fun MoreScreen(onBack: () -> Unit, navigate: (String) -> Unit) {
     val biometric by vm.prefs.biometric.collectAsStateWithLifecycle()
     val reminders by vm.prefs.reminders.collectAsStateWithLifecycle()
     val lastBackup by vm.prefs.lastBackup.collectAsStateWithLifecycle()
+    val pluggy by vm.pluggy.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
@@ -199,6 +205,19 @@ fun MoreScreen(onBack: () -> Unit, navigate: (String) -> Unit) {
                 NavRow(Icons.Outlined.Group, C.income, C.incomeSoft, "Pessoas", data.people.joinToString(", ") { it.name }, { navigate(Routes.PEOPLE) })
             }
         }
+        item { GroupTitle("Open Finance") }
+        item {
+            Group {
+                NavRow(
+                    Icons.Outlined.Sync, C.accentText, C.accentSoft, "Integração Pluggy", statusLine(pluggy),
+                    { navigate(Routes.PLUGGY) },
+                )
+                if (pluggy.configured && pluggy.items.isNotEmpty()) {
+                    Divider()
+                    NavRow(Icons.Outlined.CloudDownload, C.income, C.incomeSoft, "Sincronizar agora", "Contas, saldos, cartões e faturas", { navigate(Routes.PLUGGY_SYNC) })
+                }
+            }
+        }
         item { GroupTitle("Dados") }
         item {
             Group {
@@ -253,7 +272,7 @@ fun MoreScreen(onBack: () -> Unit, navigate: (String) -> Unit) {
             }
         }
         item {
-            Text("Finanças 2.0 · dados guardados apenas neste aparelho", fontSize = 12.sp, color = C.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp))
+            Text("Finanças 2.1 · dados guardados apenas neste aparelho", fontSize = 12.sp, color = C.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp))
         }
     }
 
@@ -294,7 +313,7 @@ private fun ClearDataDialog(onBackup: () -> Unit, onConfirm: () -> Unit, onDismi
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Contas, cartões, lançamentos, recorrentes, categorias e pessoas serão apagados deste aparelho. Isso não pode ser desfeito.",
+                    "Contas, cartões, lançamentos, recorrentes, categorias, pessoas e a integração Open Finance serão apagados deste aparelho. Isso não pode ser desfeito.",
                     color = C.inkSoft,
                 )
                 TextButton(onClick = onBackup, contentPadding = PaddingValues(0.dp)) { Text("Fazer um backup antes", color = C.accentText) }

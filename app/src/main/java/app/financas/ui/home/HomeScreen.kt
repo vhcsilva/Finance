@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Person
@@ -85,6 +86,7 @@ fun HomeScreen(navigate: (String) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val s = state ?: return
     val hidden = LocalHideValues.current
+    val pluggyReady by vm.pluggyReady.collectAsStateWithLifecycle()
 
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item { Header(s, hidden, onMonth = vm::setMonth, onToggle = vm::toggleHidden, onMore = { navigate(Routes.MORE) }) }
@@ -100,7 +102,7 @@ fun HomeScreen(navigate: (String) -> Unit) {
                 }
             }
         }
-        item { Shortcuts(navigate) }
+        item { Shortcuts(navigate, pluggyReady) }
         item { SpendingCard(s) { navigate(Routes.ANALYTICS) } }
         if (s.cards.isNotEmpty()) {
             item { SectionTitle("Faturas", "Ver cartões", { navigate(Routes.CARDS_TAB) }) }
@@ -304,9 +306,10 @@ private fun AlertCard(a: HomeAlert, onClick: () -> Unit) {
 private data class Shortcut(val label: String, val icon: ImageVector, val route: String)
 
 @Composable
-private fun Shortcuts(navigate: (String) -> Unit) {
+private fun Shortcuts(navigate: (String) -> Unit, pluggyReady: Boolean) {
     val list = listOf(
-        Shortcut("Importar extrato", Icons.Outlined.FileUpload, Routes.IMPORT),
+        if (pluggyReady) Shortcut("Sincronizar bancos", Icons.Outlined.Sync, Routes.PLUGGY_SYNC)
+        else Shortcut("Importar extrato", Icons.Outlined.FileUpload, Routes.IMPORT),
         Shortcut("A receber", Icons.Outlined.Group, Routes.RECEIVABLE),
         Shortcut("Resumo anual", Icons.Outlined.CalendarMonth, Routes.ANNUAL),
         Shortcut("Recorrentes", Icons.Outlined.Repeat, Routes.RECURRING),

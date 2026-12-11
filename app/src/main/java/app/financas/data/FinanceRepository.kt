@@ -13,6 +13,26 @@ import java.time.YearMonth
 /** Compra vinda da importação de OFX, com as pessoas que vão dividi-la. */
 data class ImportedPurchase(val purchase: CardPurchaseEntity, val personIds: Set<Long>)
 
+/** O que a sincronização com a Pluggy grava numa conta. [accountId] nulo = criar [newAccount]. */
+data class SyncAccount(
+    val link: String,
+    val accountId: Long?,
+    val newAccount: AccountEntity?,
+    val transactions: List<AccountTransactionEntity>,
+    /** Saldo informado pelo banco; quando presente, o saldo inicial é ajustado para o app mostrar o mesmo valor. */
+    val bankBalance: Long?,
+)
+
+/** O que a sincronização grava num cartão. [cardId] nulo = criar [newCard]. */
+data class SyncCard(
+    val link: String,
+    val cardId: Long?,
+    val newCard: CardEntity?,
+    val purchases: List<ImportedPurchase>,
+    /** Faturas já vencidas: fatura → data do vencimento. */
+    val paidInvoices: Map<YearMonth, LocalDate>,
+)
+
 class FinanceRepository(private val db: AppDatabase) {
     private val dao = db.dao()
 
@@ -199,6 +219,35 @@ class FinanceRepository(private val db: AppDatabase) {
                 dao.upsertCard(card.copy(ofxAccountId = ofxAccountId))
             }
         }
+
+    // ---- Sincronização Pluggy ----
+    suspend fun applySync(accounts: List<SyncAccount>, cards: List<SyncCard>) = db.withTransaction {
+        accounts.forEach { a ->
+            val id = a.accountId ?: dao.upsertAccount(a.newAccount!!.copy(id = 0, ofxAccountId = a.link))
+            val account = dao.account(id) ?: return@forEach
+            if (a.transactions.isNotEmpty()) dao.insertAccountTransactions(a.transactions.map { it.copy(id = 0, accountId = id) })
+            val initial = a.bankBalance?.let { it - dao.accountNet(id) } ?: account.initialBalance
+            if (account.ofxAccountId != a.link || account.initialBalance != initial) {
+                dao.upsertAccount(account.copy(ofxAccountId = a.link, initialBalance = initial))
+            }
+        }
+        cards.forEach { c ->
+            val id = c.cardId ?: dao.upsertCard(c.newCard!!.copy(id = 0, ofxAccountId = c.link))
+            val card = dao.card(id) ?: return@forEach
+            if (card.ofxAccountId != c.link) dao.upsertCard(card.copy(ofxAccountId = c.link))
+            c.purchases.forEach { item ->
+                val p = item.purchase.copy(id = 0, cardId = id)
+                val pid = dao.upsertPurchase(p)
+                regenerateInstallments(p.copy(id = pid))
+                if (item.personIds.isNotEmpty()) {
+                    val people = item.personIds.toList()
+                    val parts = Money.splitEven(p.totalAmount, people.size)
+                    dao.insertSplits(people.zip(parts).map { (person, share) -> PurchaseSplitEntity(pid, person, share) })
+                }
+            }
+            c.paidInvoices.forEach { (invoice, date) -> dao.insertInvoicePaymentIfAbsent(InvoicePaymentEntity(id, invoice, date)) }
+        }
+    }
 
     // ---- Backup ----
     suspend fun replaceAll(data: Snapshot) = db.withTransaction {

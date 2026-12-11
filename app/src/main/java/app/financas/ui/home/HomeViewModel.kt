@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.YearMonth
@@ -64,6 +65,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<HomeState?> = combine(container.repository.snapshot, month, container.prefs.lastBackup) { s, m, backup ->
         build(s, m, backup)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Integração Pluggy pronta para sincronizar. */
+    val pluggyReady: StateFlow<Boolean> = container.pluggy.settings
+        .map { it.configured && it.items.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     fun setMonth(ym: YearMonth) { month.value = ym }
     fun toggleHidden() = container.prefs.toggleHidden()

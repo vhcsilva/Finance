@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.financas.data.Snapshot
 import app.financas.domain.Billing
 import app.financas.domain.Dates
 import app.financas.domain.Money
@@ -396,13 +397,13 @@ private fun ReviewStep(ui: ImportUi, vm: ImportViewModel) {
             }
         }
         items(ui.visible, key = { it.id }) { c ->
-            CandidateCard(ui, c, onToggle = { vm.toggle(c.id) }, onOpen = { vm.openEditor(c.id) })
+            CandidateCard(ui.data, c, ui.isCardDestination, ui.form.options.detectInstallments, onToggle = { vm.toggle(c.id) }, onOpen = { vm.openEditor(c.id) })
         }
         ui.form.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
     }
 
     val editing = ui.form.editingId?.let { id -> ui.form.candidates.firstOrNull { it.id == id } }
-    if (editing != null) CandidateEditor(ui, editing, vm)
+    if (editing != null) CandidateEditor(ui.data, editing, ui.isCardDestination, { t -> vm.updateCandidate(editing.id, t) }, { vm.openEditor(null) })
     if (applyAll) ApplyAllSheet(ui, vm) { applyAll = false }
 }
 
@@ -417,8 +418,15 @@ private fun Stat(value: String, label: String, color: Color, modifier: Modifier)
 }
 
 @Composable
-private fun CandidateCard(ui: ImportUi, c: ImportCandidate, onToggle: () -> Unit, onOpen: () -> Unit) {
-    val category = c.categoryId?.let { ui.data.categoryById[it] }
+internal fun CandidateCard(
+    data: Snapshot,
+    c: ImportCandidate,
+    isCard: Boolean,
+    showInstallment: Boolean,
+    onToggle: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val category = c.categoryId?.let { data.categoryById[it] }
     val borderColor = if (c.selected && category == null) Palette.Warn.copy(alpha = 0.45f) else Palette.Line
     Surface(
         onClick = onOpen,
@@ -448,11 +456,11 @@ private fun CandidateCard(ui: ImportUi, c: ImportCandidate, onToggle: () -> Unit
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (category != null) Tag(category.name, Palette.AccentSoft, Palette.Accent)
                     else Tag("Definir categoria", Palette.OutSoft, Palette.Warn)
-                    c.installment?.takeIf { ui.form.options.detectInstallments }?.let {
+                    c.installment?.takeIf { showInstallment }?.let {
                         Tag("Parcela ${it.label}", Palette.InSoft, Palette.In)
                     }
-                    if (ui.isCardDestination && c.personIds.isNotEmpty()) {
-                        Tag(c.personIds.mapNotNull { ui.data.personById[it]?.name }.joinToString(" + "), Palette.LineSoft, Palette.InkSoft)
+                    if (isCard && c.personIds.isNotEmpty()) {
+                        Tag(c.personIds.mapNotNull { data.personById[it]?.name }.joinToString(" + "), Palette.LineSoft, Palette.InkSoft)
                     }
                     if (c.duplicate) Tag("Já importada", Palette.Track, Palette.InkSoft)
                     c.ignoredReason?.let { Tag(it, Palette.Track, Palette.InkSoft) }
@@ -477,8 +485,14 @@ private fun Tag(text: String, bg: Color, fg: Color) {
 }
 
 @Composable
-private fun CandidateEditor(ui: ImportUi, c: ImportCandidate, vm: ImportViewModel) {
-    FormSheet(title = "Revisar transação", onDismiss = { vm.openEditor(null) }) {
+internal fun CandidateEditor(
+    data: Snapshot,
+    c: ImportCandidate,
+    isCard: Boolean,
+    update: ((ImportCandidate) -> ImportCandidate) -> Unit,
+    onClose: () -> Unit,
+) {
+    FormSheet(title = "Revisar transação", onDismiss = onClose) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(c.rawMemo, style = MaterialTheme.typography.bodySmall)
@@ -486,25 +500,25 @@ private fun CandidateEditor(ui: ImportUi, c: ImportCandidate, vm: ImportViewMode
             }
             AmountText(c.amount, c.type, fontSize = 18)
         }
-        AppTextField(c.description, { text -> vm.updateCandidate(c.id) { it.copy(description = text) } }, "Descrição")
+        AppTextField(c.description, { text -> update { it.copy(description = text) } }, "Descrição")
         Column {
             FieldLabel("Categoria")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ui.data.categories.filter { it.type == c.type }.forEach { cat ->
+                data.categories.filter { it.type == c.type }.forEach { cat ->
                     Pill(cat.name, c.categoryId == cat.id, {
-                        vm.updateCandidate(c.id) { it.copy(categoryId = if (it.categoryId == cat.id) null else cat.id) }
+                        update { it.copy(categoryId = if (it.categoryId == cat.id) null else cat.id) }
                     }, filled = true)
                 }
             }
         }
-        if (ui.isCardDestination) {
+        if (isCard) {
             Column {
                 FieldLabel("Quem vai pagar (divide igualmente)")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ui.data.people.forEach { p ->
+                    data.people.forEach { p ->
                         val sel = p.id in c.personIds
                         Pill(p.name, sel, {
-                            vm.updateCandidate(c.id) {
+                            update {
                                 val next = if (sel) it.personIds - p.id else it.personIds + p.id
                                 it.copy(personIds = next.ifEmpty { it.personIds })
                             }
@@ -518,9 +532,9 @@ private fun CandidateEditor(ui: ImportUi, c: ImportCandidate, vm: ImportViewMode
                 "Importar esta transação",
                 if (c.duplicate) "Parece já ter sido importada" else c.ignoredReason,
                 c.selected,
-            ) { checked -> vm.updateCandidate(c.id) { it.copy(selected = checked) } }
+            ) { checked -> update { it.copy(selected = checked) } }
         }
-        PrimaryButton("Concluir", { vm.openEditor(null) }, Modifier.fillMaxWidth())
+        PrimaryButton("Concluir", onClose, Modifier.fillMaxWidth())
     }
 }
 

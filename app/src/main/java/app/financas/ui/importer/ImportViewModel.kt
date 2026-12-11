@@ -147,15 +147,7 @@ class ImportViewModel(private val repository: FinanceRepository) : ViewModel() {
         }
         viewModelScope.launch {
             val s = repository.snapshot.first()
-            val ctx = PlanContext(
-                isCard = d.isCard,
-                existing = existingFor(s, d),
-                history = s.history,
-                invoice = f.invoice,
-                transferOutCategoryId = s.categories.firstOrNull { it.type == TxType.OUT && it.name == DefaultCategories.TRANSFER }?.id,
-                transferInCategoryId = s.categories.firstOrNull { it.type == TxType.IN && it.name == DefaultCategories.TRANSFER }?.id,
-                invoicePaymentCategoryId = s.categories.firstOrNull { it.type == TxType.OUT && it.name == DefaultCategories.INVOICE_PAYMENT }?.id,
-            )
+            val ctx = planContext(s, d.isCard, existingFor(s, d), f.invoice)
             val meId = s.me?.id
             val candidates = ImportPlanner.plan(st, ctx, f.options).map { c ->
                 // Categoria sugerida precisa ser do mesmo tipo (entrada/saída) da transação.
@@ -166,25 +158,7 @@ class ImportViewModel(private val repository: FinanceRepository) : ViewModel() {
         }
     }
 
-    private fun existingFor(s: Snapshot, d: DestinationKey): List<ExistingRecord> =
-        if (!d.isCard) {
-            s.transactions.filter { it.accountId == d.id }.map {
-                ExistingRecord(it.fitId, it.date, it.amount, it.type, ImportHeuristics.normalize(it.importedMemo ?: it.description))
-            }
-        } else {
-            s.installments.filter { it.cardId == d.id }.mapNotNull { inst ->
-                val p = s.purchaseById[inst.purchaseId] ?: return@mapNotNull null
-                ExistingRecord(
-                    fitId = if (inst.number == p.firstInstallment) p.fitId else null,
-                    date = s.installmentDate(p, inst.number),
-                    amount = inst.amount,
-                    type = p.type,
-                    normalized = ImportHeuristics.normalize(p.importedMemo ?: p.description),
-                    installmentNumber = inst.number,
-                    invoice = inst.invoice,
-                )
-            }
-        }
+    private fun existingFor(s: Snapshot, d: DestinationKey): List<ExistingRecord> = existingRecords(s, d.isCard, d.id)
 
     // ---- Passo 3: revisão ----
     fun toggle(id: Int) = updateCandidate(id) { it.copy(selected = !it.selected) }
@@ -267,3 +241,34 @@ class ImportViewModel(private val repository: FinanceRepository) : ViewModel() {
         form.value = ImportForm()
     }
 }
+
+/** Lançamentos já salvos numa conta ou cartão, para detectar duplicadas. */
+internal fun existingRecords(s: Snapshot, isCard: Boolean, id: Long): List<ExistingRecord> =
+    if (!isCard) {
+        s.transactions.filter { it.accountId == id }.map {
+            ExistingRecord(it.fitId, it.date, it.amount, it.type, ImportHeuristics.normalize(it.importedMemo ?: it.description))
+        }
+    } else {
+        s.installments.filter { it.cardId == id }.mapNotNull { inst ->
+            val p = s.purchaseById[inst.purchaseId] ?: return@mapNotNull null
+            ExistingRecord(
+                fitId = if (inst.number == p.firstInstallment) p.fitId else null,
+                date = s.installmentDate(p, inst.number),
+                amount = inst.amount,
+                type = p.type,
+                normalized = ImportHeuristics.normalize(p.importedMemo ?: p.description),
+                installmentNumber = inst.number,
+                invoice = inst.invoice,
+            )
+        }
+    }
+
+internal fun planContext(s: Snapshot, isCard: Boolean, existing: List<ExistingRecord>, invoice: YearMonth?) = PlanContext(
+    isCard = isCard,
+    existing = existing,
+    history = s.history,
+    invoice = invoice,
+    transferOutCategoryId = s.categories.firstOrNull { it.type == TxType.OUT && it.name == DefaultCategories.TRANSFER }?.id,
+    transferInCategoryId = s.categories.firstOrNull { it.type == TxType.IN && it.name == DefaultCategories.TRANSFER }?.id,
+    invoicePaymentCategoryId = s.categories.firstOrNull { it.type == TxType.OUT && it.name == DefaultCategories.INVOICE_PAYMENT }?.id,
+)
